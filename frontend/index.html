@@ -1,0 +1,469 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KineMPC — Autonomous Perception, EKF &amp; Constrained MPC Studio</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/assets/css/robotics.css?v=2" />
+  <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+</head>
+<body>
+  <div class="studio-shell">
+    <!-- BREATHABLE TITLE BAND -->
+    <header class="title-band">
+      <div class="brand-group">
+        <div class="brand-title-row">
+          <div class="hardware-badge" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="12" cy="12" r="3" />
+              <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83" />
+            </svg>
+          </div>
+          <h1 class="brand-wordmark">Kine<span>MPC</span></h1>
+        </div>
+        <p class="brand-motto">
+          “See through visual clutter, fuse asynchronous inertial &amp; encoder streams, and solve constrained receding-horizon control in real time.”
+        </p>
+      </div>
+
+      <div class="quick-controls">
+        <div class="segmented-pill" role="group" aria-label="Robot Embodiment">
+          <button class="seg-btn active" data-emb="rover">Rover Navigation</button>
+          <button class="seg-btn" data-emb="arm">3-DOF Arm</button>
+        </div>
+
+        <div class="segmented-pill" role="group" aria-label="Control Policy">
+          <button class="seg-btn active" data-ctrl="mpc">EKF + MPC</button>
+          <button class="seg-btn" data-ctrl="pid">PID</button>
+          <button class="seg-btn" data-ctrl="rl">RL Policy</button>
+        </div>
+
+        <div class="ws-status-pill">
+          <span id="wsDot" class="ws-dot"></span>
+          <span id="wsLabel">TELEMETRY 20 Hz</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- STAGE 1: FULL-BLEED 3D PROVING GROUND -->
+    <section id="stageProving" class="stage-view active">
+      <div class="proving-viewport">
+        <canvas id="threeStage"></canvas>
+
+        <div class="hud-top-left">
+          <div class="hud-legend">
+            <span class="legend-item"><span class="swatch" style="background:#d97757;"></span>Ref Spline</span>
+            <span class="legend-item"><span class="swatch" style="background:#0284c7;"></span>MPC Horizon</span>
+            <span class="legend-item"><span class="swatch" style="background:#0f766e;"></span>Executed Path</span>
+            <span class="legend-item"><span class="swatch" style="background:#dc2626;"></span>Keep-Out Zone</span>
+          </div>
+          <div id="hudAlertBanner" class="hud-alert-banner">NOMINAL LOOP</div>
+        </div>
+
+        <div class="hud-top-right">
+          <button class="cam-btn active" data-cam="iso">Iso Rig</button>
+          <button class="cam-btn" data-cam="top">Top-Down</button>
+          <button class="cam-btn" data-cam="follow">Follow</button>
+        </div>
+
+        <div class="hud-bottom-bar">
+          <div class="playback-cluster">
+            <button id="playPauseBtn" class="icon-btn">Pause</button>
+            <button id="speedBtn" class="icon-btn">1x</button>
+            <input id="frameScrubber" class="scrubber-input" type="range" min="0" max="149" value="0" aria-label="Episode Frame" />
+          </div>
+
+          <div class="readout-strip">
+            <div class="readout-cell">
+              <span class="readout-label">Mission Time</span>
+              <span id="hudTime" class="readout-val">0.00 s</span>
+            </div>
+            <div class="readout-cell">
+              <span class="readout-label">Tracking Err</span>
+              <span id="hudErr" class="readout-val">0.0 mm</span>
+            </div>
+            <div class="readout-cell">
+              <span class="readout-label">Obstacle Gap</span>
+              <span id="hudClear" class="readout-val">-- mm</span>
+            </div>
+            <div class="readout-cell">
+              <span class="readout-label">Est. Load</span>
+              <span id="hudPayload" class="readout-val">0.00 kg</span>
+            </div>
+            <div class="readout-cell">
+              <span class="readout-label">Solver Step</span>
+              <span id="hudSolver" class="readout-val">0.00 ms</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="proving-footer-grid">
+        <div class="panel-card">
+          <div class="panel-head">
+            <span class="panel-title">Closed-Loop Perception · EKF · MPC Signal Architecture</span>
+            <span class="panel-sub">50 Hz Prediction / 5 Hz Vision Gate</span>
+          </div>
+          <pre class="ascii-schematic">[RGB-D Point Cloud] ─► [Huber-Tukey IRLS SVD] ─► (χ² NIS Gate)
+                                                       │
+[Wheel / Joint Enc] ─┐                                 ▼
+[6-Axis IMU Bias   ] ─┼─► [Multi-Rate EKF State x̂, P] ─► [Receding-Horizon QP MPC]
+                                                       │   ├─ Box Bounds: |u| ≤ u_max
+                                                       │   ├─ Obstacle Barrier Hinges
+                                                       ▼   └─ Payload Load Observer d̂
+                                                [Actuator Torque / Accel u*]</pre>
+        </div>
+
+        <div class="panel-card">
+          <div class="panel-head">
+            <span class="panel-title">Active Controller Telemetry Snapshot</span>
+            <span class="panel-sub">Closed-Loop KPIs</span>
+          </div>
+          <div class="kpi-mini-grid">
+            <div class="kpi-tile">
+              <div class="kpi-tile-label">Task Success Rate</div>
+              <div id="kpiSuccess" class="kpi-tile-val">--%</div>
+            </div>
+            <div class="kpi-tile">
+              <div class="kpi-tile-label">Tracking RMSE</div>
+              <div id="kpiRmse" class="kpi-tile-val">-- mm</div>
+            </div>
+            <div class="kpi-tile">
+              <div class="kpi-tile-label">Control Loop Freq</div>
+              <div id="kpiFreq" class="kpi-tile-val">-- Hz</div>
+            </div>
+            <div class="kpi-tile">
+              <div class="kpi-tile-label">Shock Recovery</div>
+              <div id="kpiRecovery" class="kpi-tile-val">-- s</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- STAGE 2: CAMERA & SENSOR FUSION -->
+    <section id="stagePerception" class="stage-view">
+      <div class="insight-banner">
+        <span class="insight-kicker">What These Results Mean · Vision &amp; Sensor Fusion</span>
+        <div id="perceptionHeadline" class="insight-headline">Computing live camera &amp; sensor fusion summary...</div>
+        <div id="perceptionSub" class="insight-sub">Loading point-cloud filtering and blind-spot dead-reckoning diagnostics.</div>
+      </div>
+
+      <div class="two-col">
+        <div class="panel-card">
+          <div class="panel-head">
+            <span class="panel-title">Camera Target Lock: Real Object vs. Background Clutter</span>
+            <span class="panel-sub">Blue = Target · Orange X = Ignored Clutter</span>
+          </div>
+          <canvas id="cloudCanvas" class="plot-canvas"></canvas>
+        </div>
+        <div class="panel-card">
+          <div class="panel-head">
+            <span class="panel-title">Position Uncertainty &amp; Auto-Detected Payload Weight</span>
+            <span class="panel-sub">How Steady Is Localization During Blind Spots?</span>
+          </div>
+          <canvas id="ekfCanvas" class="plot-canvas"></canvas>
+        </div>
+      </div>
+
+      <div class="panel-card">
+        <div class="panel-head">
+          <span class="panel-title">Live Authenticity &amp; Physics Validation Checks</span>
+          <span class="panel-sub">Automated Self-Verification on Current Run</span>
+        </div>
+        <div id="validationChecksHost" class="checks-grid"></div>
+      </div>
+
+      <div class="three-col">
+        <div class="insight-card">
+          <span class="insight-card-tag">STEP 1 · CLEAN VISION</span>
+          <h4>Filtering Messy Camera Frames</h4>
+          <p>Depth cameras often pick up shiny floors, shelves, or shadows around a target. The blue dots show real marker geometry kept by our outlier filter; the orange crosses are background junk automatically ignored before steering.</p>
+          <div id="insightCloudStat" class="insight-stat">Inlier Lock: --%</div>
+        </div>
+        <div class="insight-card">
+          <span class="insight-card-tag">STEP 2 · BLIND-SPOT SAFETY</span>
+          <h4>Surviving Blocked Cameras</h4>
+          <p>Between t = 2.1 s and 2.9 s (pink shaded band), the camera view is intentionally blocked. Wheel encoders and onboard gyroscopes carry the robot smoothly through the blind spot without sudden steering jumps.</p>
+          <div id="insightNisStat" class="insight-stat">Glitch Gate Pass: --%</div>
+        </div>
+        <div class="insight-card">
+          <span class="insight-card-tag">REAL-WORLD USE</span>
+          <h4>Automatic Payload Weight Sensing</h4>
+          <p>Used in warehouse picking, surgical arms, and delivery rovers: when an unexpected load drops onto the robot at t ≈ 3.1 s, the estimator measures the extra drag/gravity torque and adapts power immediately.</p>
+          <div id="insightLoadStat" class="insight-stat">Detected Load: -- kg</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- STAGE 3: PATH & SAFETY LIMITS -->
+    <section id="stageHorizon" class="stage-view">
+      <div class="insight-banner">
+        <span class="insight-kicker">What These Results Mean · Path Planning &amp; Hardware Safety</span>
+        <div id="horizonHeadline" class="insight-headline">Evaluating lookahead steering and obstacle safety clearance...</div>
+        <div id="horizonSub" class="insight-sub">Comparing predictive obstacle avoidance against reactive PID and RL controllers.</div>
+      </div>
+
+      <div class="two-col">
+        <div class="panel-card">
+          <div class="panel-head">
+            <span class="panel-title">Path Taken vs. Obstacles (Top / Side Map)</span>
+            <span class="panel-sub">Red Circles = Solid Obstacles · Blue = Predictive Control</span>
+          </div>
+          <canvas id="workspaceCanvas" class="plot-canvas"></canvas>
+        </div>
+        <div class="panel-card">
+          <div class="panel-head">
+            <span class="panel-title">Motor Effort vs. Physical Hardware Limits</span>
+            <span class="panel-sub">Dashed Red Lines = Maximum Safe Motor Power</span>
+          </div>
+          <canvas id="actuatorCanvas" class="plot-canvas"></canvas>
+        </div>
+      </div>
+
+      <div class="panel-card">
+        <div class="panel-head">
+          <span class="panel-title">Live Authenticity &amp; Physics Validation Checks</span>
+          <span class="panel-sub">Automated Self-Verification on Current Run</span>
+        </div>
+        <div id="validationChecksHost" class="checks-grid"></div>
+      </div>
+
+      <div class="three-col">
+        <div class="insight-card">
+          <span class="insight-card-tag">LOOKAHEAD PLANNING</span>
+          <h4>Why Predictive Control Wins Curves</h4>
+          <p>Unlike standard PID—which only reacts after the robot drifts off the dashed orange path—MPC simulates multiple future steps ahead, letting it brake early before tight corners and carve smoothly around pillars.</p>
+          <div id="insightClearStat" class="insight-stat">Closest Obstacle Gap: -- mm</div>
+        </div>
+        <div class="insight-card">
+          <span class="insight-card-tag">HARDWARE PROTECTION</span>
+          <h4>Staying Inside Motor &amp; Gear Limits</h4>
+          <p>Real actuators burn out or slip wheels if commanded too hard. Every command stays strictly inside the dashed motor saturation rails while still recovering cleanly from payload weight shocks.</p>
+          <div id="insightSolveStat" class="insight-stat">Control Loop Speed: -- Hz</div>
+        </div>
+        <div class="insight-card">
+          <span class="insight-card-tag">WHERE IT IS USED</span>
+          <h4>Factory Cobots, Warehouse AGVs &amp; Drones</h4>
+          <p>Switch between <strong>Rover Navigation</strong> and <strong>3-DOF Arm</strong> at the top-right to see the exact same predictive math steer a mobile warehouse cart around pillars or guide an arm carrying fragile cargo.</p>
+          <div id="insightColStat" class="insight-stat">Total Collisions: --</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- STAGE 4: CONTROLLER SCORECARD -->
+    <section id="stageBenchmark" class="stage-view">
+      <div class="insight-banner">
+        <span class="insight-kicker">Executive Summary · Head-to-Head Controller Scorecard</span>
+        <div id="benchHeadline" class="insight-headline">Comparing EKF + MPC against classical PID and a trained Neural RL policy...</div>
+        <div id="benchSub" class="insight-sub">All three controllers run over the exact same physics plant, noise seed, and obstacle layout.</div>
+      </div>
+
+      <div class="panel-card">
+        <div class="panel-head">
+          <span class="panel-title">Performance Breakdown (Identical Environment &amp; Fault Seed)</span>
+          <span class="panel-sub">Higher Success % · Lower Error mm · Zero Collisions</span>
+        </div>
+        <div style="overflow-x:auto;">
+          <table class="bench-table">
+            <thead>
+              <tr>
+                <th>Controller</th>
+                <th>Mission Success</th>
+                <th>Avg Path Error</th>
+                <th>Settle Time</th>
+                <th>Shock Recovery</th>
+                <th>Update Speed</th>
+                <th>Safety Gap</th>
+              </tr>
+            </thead>
+            <tbody id="benchTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="two-col">
+        <div class="panel-card">
+          <div class="panel-head">
+            <span class="panel-title">Path Error Over Time (With Mid-Run Weight Shock)</span>
+            <span class="panel-sub">Lower Line = Tighter Precision Tracking</span>
+          </div>
+          <canvas id="errorCompareCanvas" class="plot-canvas"></canvas>
+        </div>
+        <div class="panel-card">
+          <div class="panel-head">
+            <span class="panel-title">Average Deviation Comparison</span>
+            <span class="panel-sub">Shorter Bar = More Accurate Robot</span>
+          </div>
+          <div id="benchBarsHost" style="padding-top: 8px;"></div>
+        </div>
+      </div>
+
+      <div class="panel-card">
+        <div class="panel-head">
+          <span class="panel-title">Live Authenticity &amp; Physics Validation Checks</span>
+          <span class="panel-sub">Automated Self-Verification on Current Run</span>
+        </div>
+        <div id="validationChecksHost" class="checks-grid"></div>
+      </div>
+
+      <div class="three-col">
+        <div class="insight-card">
+          <span class="insight-card-tag">PID BASELINE</span>
+          <h4>Fast Reflexes, Weak Under Shocks</h4>
+          <p>Traditional PID works fine on smooth flat floors with known weight, but lags on sharp turns and sags noticeably when sudden extra weight drops onto the robot.</p>
+        </div>
+        <div class="insight-card">
+          <span class="insight-card-tag">NEURAL RL POLICY</span>
+          <h4>Fast Inference, Fragile Off-Distribution</h4>
+          <p>Neural networks execute in under 1 ms, yet struggle when pushed into unseen sensor noise or unexpected payloads outside their training distribution.</p>
+        </div>
+        <div class="insight-card">
+          <span class="insight-card-tag">EKF + CONSTRAINED MPC</span>
+          <h4>Best Overall Reliability &amp; Safety</h4>
+          <p>Combines noise-filtered state estimation with real-time constrained optimization, cutting tracking error sharply while honoring hard obstacle clearances.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- STAGE 5: STRESS TEST LAB -->
+    <section id="stageFaults" class="stage-view">
+      <div class="insight-banner">
+        <span class="insight-kicker">Built-In Simulator + Real File Upload Analysis</span>
+        <div class="insight-headline">Run the built-in interactive demo OR upload your own `.csv` sensor log / `.json` waypoint mission for live EKF &amp; MPC analysis.</div>
+        <div class="insight-sub">Drop a recorded robot CSV (`t, px, py, v_enc, w_imu, vis_x, vis_y`) to run EKF outlier &amp; drift auditing, or upload a custom JSON path &amp; obstacle layout to test MPC vs. PID vs. RL directly on your map.</div>
+      </div>
+
+      <div class="two-col">
+        <div style="display:flex;flex-direction:column;gap:14px;">
+          <div class="panel-card" style="display:flex;flex-direction:column;gap:12px;">
+            <div class="panel-head" style="margin-bottom:0;">
+              <span class="panel-title">Upload Custom Mission or Robot Telemetry File</span>
+              <span class="panel-sub">.CSV / .JSON</span>
+            </div>
+
+            <div id="uploadDropZone" class="upload-dropzone" role="button" tabindex="0">
+              <div class="upload-dropzone-title">Drop a .CSV sensor log or .JSON waypoint mission here, or click to browse</div>
+              <div class="upload-dropzone-sub">Rover CSV: (x, y) or (t, px, py, v_enc, w_imu, vis_x, vis_y) · Arm CSV: (q1, q2, q3) · Mission JSON: waypoints + obstacles</div>
+              <input id="missionFileInput" type="file" accept=".csv,.json,text/csv,application/json" style="display:none;" />
+            </div>
+
+            <div class="upload-actions-row">
+              <button id="runSampleCsvBtn" class="secondary-pill-btn">Test Upload with Sample Log (.CSV)</button>
+              <button id="runSampleJsonBtn" class="secondary-pill-btn">Test Upload with Custom Map (.JSON)</button>
+              <a class="secondary-pill-btn" href="/api/sample-file?format=csv" download>Download Sample CSV</a>
+              <button id="resetBuiltInBtn" class="secondary-pill-btn">Reset to Built-In Demo</button>
+            </div>
+
+            <div id="uploadStatusBox" class="upload-receipt">
+              Currently running built-in physics demo. Upload a file above (or click a sample button) to analyze your own route or recorded sensor log.
+            </div>
+          </div>
+
+          <div class="panel-card">
+            <div class="panel-head">
+              <span class="panel-title">One-Click Stress Test Scenarios</span>
+              <span class="panel-sub">Pre-Built Robotics Failure Modes</span>
+            </div>
+            <div class="preset-grid">
+              <button class="preset-card" data-preset="nominal_corridor">
+                <div class="preset-title">Smooth Warehouse Run</div>
+                <div class="preset-desc">Clean lighting and mild load—baseline ideal operating conditions.</div>
+              </button>
+              <button class="preset-card" data-preset="clutter_occlusion">
+                <div class="preset-title">Blocked Camera &amp; Heavy Clutter</div>
+                <div class="preset-desc">45%+ false depth spikes and a camera blackout testing dead-reckoning.</div>
+              </button>
+              <button class="preset-card active" data-preset="payload_step_shock">
+                <div class="preset-title">Sudden Heavy Weight Drop</div>
+                <div class="preset-desc">Drops +2.6 kg mid-motion to test if the controller drops or overshoots.</div>
+              </button>
+              <button class="preset-card" data-preset="sensor_fault_storm">
+                <div class="preset-title">Wheel Slip + Shaky Gyro Storm</div>
+                <div class="preset-desc">Noisy encoders, drifting gyroscope, and poor lighting all at once.</div>
+              </button>
+            </div>
+          </div>
+
+          <div class="panel-card">
+            <div class="panel-head">
+              <span class="panel-title">Current Simulation Outcome</span>
+              <span class="panel-sub">Active Controller Readout</span>
+            </div>
+            <div class="kpi-mini-grid">
+              <div class="kpi-tile">
+                <div class="kpi-tile-label">Active Success Score</div>
+                <div id="faultSuccess" class="kpi-tile-val">--%</div>
+              </div>
+              <div class="kpi-tile">
+                <div class="kpi-tile-label">Average Path Error</div>
+                <div id="faultRmse" class="kpi-tile-val">-- mm</div>
+              </div>
+              <div class="kpi-tile">
+                <div class="kpi-tile-label">Obstacle Collisions</div>
+                <div id="faultCollisions" class="kpi-tile-val">--</div>
+              </div>
+              <div class="kpi-tile">
+                <div class="kpi-tile-label">Minimum Obstacle Gap</div>
+                <div id="faultClearance" class="kpi-tile-val">-- mm</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel-card" style="display:flex;flex-direction:column;gap:12px;">
+          <div class="panel-head" style="margin-bottom:4px;">
+            <span class="panel-title">Tune Live Physics &amp; Sensor Faults</span>
+            <span class="panel-sub">Runs Live Python Dynamics + MPC</span>
+          </div>
+
+          <div class="slider-row">
+            <div class="slider-top"><span>Extra Weight Dropped Mid-Run (Payload Shock)</span><code id="valPayload">2.6 kg</code></div>
+            <input id="sliderPayload" type="range" min="0.2" max="4.0" step="0.1" value="2.6" />
+          </div>
+
+          <div class="slider-row">
+            <div class="slider-top"><span>Motion Sensor Shake &amp; Gyro Drift</span><code id="valImu">0.04</code></div>
+            <input id="sliderImu" type="range" min="0.01" max="0.20" step="0.01" value="0.04" />
+          </div>
+
+          <div class="slider-row">
+            <div class="slider-top"><span>Camera Background Clutter (False Points)</span><code id="valClutter">25%</code></div>
+            <input id="sliderClutter" type="range" min="0.0" max="0.85" step="0.05" value="0.25" />
+          </div>
+
+          <div class="slider-row">
+            <div class="slider-top"><span>Lighting Glare &amp; Depth Variance</span><code id="valLighting">22%</code></div>
+            <input id="sliderLighting" type="range" min="0.0" max="0.85" step="0.05" value="0.22" />
+          </div>
+
+          <div class="slider-row">
+            <div class="slider-top"><span>MPC Lookahead Horizon (Future Steps Planned)</span><code id="valHorizon">12 steps</code></div>
+            <input id="sliderHorizon" type="range" min="6" max="18" step="1" value="12" />
+          </div>
+
+          <button id="applyFaultsBtn" class="primary-action-btn">Run Stress Test &amp; Update Live 3D View</button>
+
+          <div class="no-upload-note">
+            <strong>4-Step Upload Pipeline:</strong> (1) Browser sends your CSV/JSON to <code>/api/upload-analyze</code> → (2) Backend validates columns &amp; audits raw vs. EKF sensor fusion → (3) Path waypoints resample cleanly onto our 20 Hz dynamics loop → (4) Head-to-head MPC vs. PID vs. RL benchmarks stream straight into all 5 views.
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- FLOATING BOTTOM MISSION DOCK (UNIQUE NAVIGATION PATTERN) -->
+  <nav class="floating-dock" aria-label="Mission Views">
+    <button class="dock-tab active" data-stage="stageProving">3D Proving Ground</button>
+    <button class="dock-tab" data-stage="stagePerception">Camera &amp; Sensor Fusion</button>
+    <button class="dock-tab" data-stage="stageHorizon">Path &amp; Safety Limits</button>
+    <button class="dock-tab" data-stage="stageBenchmark">Controller Scorecard</button>
+    <button class="dock-tab" data-stage="stageFaults">Stress Test Lab</button>
+  </nav>
+
+  <script type="module" src="/assets/js/app.js?v=5"></script>
+</body>
+</html>

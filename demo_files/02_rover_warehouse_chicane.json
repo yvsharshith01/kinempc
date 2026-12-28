@@ -1,0 +1,49 @@
+{
+  "name": "Warehouse 4-Pillar Bypass Chicane",
+  "embodiment": "rover",
+  "payload_step_kg": 2.4,
+  "imu_noise": 0.05,
+  "vision_clutter": 0.30,
+  "lighting_var": 0.22,
+  "mpc_horizon": 12,
+  "waypoints": [
+    [-2.40, -0.85],
+    [-1.65, -0.65],
+    [-0.90, -0.18],
+    [-0.15, 0.22],
+    [0.65, -0.05],
+    [1.35, -0.25],
+    [1.95, 0.12],
+    [2.45, 0.65]
+  ],
+  "obstacles": [
+    {
+      "id": "pillar_1",
+      "x": -1.15,
+      "y": 0.56,
+      "r": 0.24,
+      "label": "Forklift Rack A"
+    },
+    {
+      "id": "pillar_2",
+      "x": -0.15,
+      "y": -0.76,
+      "r": 0.24,
+      "label": "Staging Pallet B"
+    },
+    {
+      "id": "pillar_3",
+      "x": 0.72,
+      "y": 0.84,
+      "r": 0.24,
+      "label": "Sorting Bin C"
+    },
+    {
+      "id": "pillar_4",
+      "x": 1.65,
+      "y": -1.08,
+      "r": 0.24,
+      "label": "Conveyor Post D"
+    }
+  ]
+}

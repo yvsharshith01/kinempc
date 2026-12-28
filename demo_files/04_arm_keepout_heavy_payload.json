@@ -1,0 +1,27 @@
+{
+  "name": "3-DOF Arm Heavy Payload Keep-Out Transfer",
+  "embodiment": "arm",
+  "payload_step_kg": 3.0,
+  "imu_noise": 0.04,
+  "vision_clutter": 0.25,
+  "lighting_var": 0.20,
+  "mpc_horizon": 10,
+  "waypoints": [
+    [0.65, -0.78, 0.16],
+    [0.82, -0.92, 0.22],
+    [1.00, -0.84, 0.10],
+    [1.08, -0.66, -0.04],
+    [0.94, -0.58, -0.14],
+    [0.78, -0.72, 0.04]
+  ],
+  "obstacles": [
+    {
+      "id": "fixture_1",
+      "x": 0.88,
+      "y": 0.0,
+      "z": 0.96,
+      "r": 0.18,
+      "label": "Inspection Housing Keep-Out"
+    }
+  ]
+}
